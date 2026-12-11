@@ -8,15 +8,15 @@ async function getMyProfile(req, res, next) {
   const userId = req.session.userId;
 
   try {
-    const [rows] = await pool.query(
+    const result = await pool.query(
       `SELECT p.*, u.full_name, u.email, u.role, u.account_status, u.created_at
        FROM profiles p
        JOIN users u ON p.user_id = u.id
-       WHERE p.user_id = ?`,
+       WHERE p.user_id = $1`,
       [userId]
     );
 
-    if (rows.length === 0) {
+    if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Profile not found.'
@@ -25,7 +25,7 @@ async function getMyProfile(req, res, next) {
 
     res.status(200).json({
       success: true,
-      profile: rows[0]
+      profile: result.rows[0]
     });
   } catch (error) {
     next(error);
@@ -75,30 +75,30 @@ async function updateMyProfile(req, res, next) {
 
     const updateQuery = `
       UPDATE profiles
-      SET age = ?,
-          gender = ?,
-          city = ?,
-          preferred_location = ?,
-          college_or_workplace = ?,
-          min_budget = ?,
-          max_budget = ?,
-          food_preference = ?,
-          smoking_preference = ?,
-          drinking_preference = ?,
-          study_schedule = ?,
-          sleeping_schedule = ?,
-          cleanliness_preference = ?,
-          preferred_roommate_count = ?,
-          about_me = ?,
-          profile_photo_path = ?,
-          security_curfew = ?,
-          security_visitor_policy = ?,
-          security_amenities = ?,
-          security_emergency_contact = ?,
-          security_notes = ?,
-          is_complete = ?,
+      SET age = $1,
+          gender = $2,
+          city = $3,
+          preferred_location = $4,
+          college_or_workplace = $5,
+          min_budget = $6,
+          max_budget = $7,
+          food_preference = $8,
+          smoking_preference = $9,
+          drinking_preference = $10,
+          study_schedule = $11,
+          sleeping_schedule = $12,
+          cleanliness_preference = $13,
+          preferred_roommate_count = $14,
+          about_me = $15,
+          profile_photo_path = $16,
+          security_curfew = $17,
+          security_visitor_policy = $18,
+          security_amenities = $19,
+          security_emergency_contact = $20,
+          security_notes = $21,
+          is_complete = $22,
           updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = ?
+      WHERE user_id = $23
     `;
 
     const params = [
@@ -127,9 +127,9 @@ async function updateMyProfile(req, res, next) {
       userId
     ];
 
-    const [result] = await pool.query(updateQuery, params);
+    const result = await pool.query(updateQuery, params);
 
-    if (result.affectedRows === 0) {
+    if (result.rowCount === 0) {
       return res.status(404).json({
         success: false,
         message: 'Profile could not be found or updated.'
@@ -172,8 +172,8 @@ async function getPublicProfile(req, res, next) {
   }
 
   try {
-    const [rows] = await pool.query(
-      `SELECT u.id as user_id, u.full_name, u.created_at as member_since,
+    const result = await pool.query(
+      `SELECT u.id AS user_id, u.full_name, u.created_at AS member_since,
               p.age, p.gender, p.city, p.preferred_location, p.college_or_workplace,
               p.min_budget, p.max_budget, p.food_preference, p.smoking_preference,
               p.drinking_preference, p.study_schedule, p.sleeping_schedule,
@@ -183,27 +183,29 @@ async function getPublicProfile(req, res, next) {
               p.security_emergency_contact, p.security_notes
        FROM users u
        JOIN profiles p ON u.id = p.user_id
-       WHERE u.id = ? AND u.account_status = 'active'`,
+       WHERE u.id = $1 AND u.account_status = 'active'`,
       [targetUserId]
     );
 
-    if (rows.length === 0) {
+    if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Profile not found or is unavailable.'
       });
     }
 
+    const profile = result.rows[0];
+
     // Access control: prevent cross-gender profile access
     if (!isAdmin && currentUserId) {
       let requesterGender = req.session ? req.session.userGender : null;
       if (!requesterGender) {
-        const [reqProf] = await pool.query('SELECT gender FROM profiles WHERE user_id = ?', [currentUserId]);
-        requesterGender = reqProf[0]?.gender || null;
+        const reqProf = await pool.query('SELECT gender FROM profiles WHERE user_id = $1', [currentUserId]);
+        requesterGender = reqProf.rows[0]?.gender || null;
         if (requesterGender && req.session) req.session.userGender = requesterGender;
       }
 
-      const targetGender = (rows[0].gender || '').toLowerCase();
+      const targetGender = (profile.gender || '').toLowerCase();
       const reqGenderLower = (requesterGender || '').toLowerCase();
 
       if (reqGenderLower && targetGender) {
@@ -224,7 +226,7 @@ async function getPublicProfile(req, res, next) {
 
     res.status(200).json({
       success: true,
-      profile: rows[0]
+      profile
     });
   } catch (error) {
     next(error);

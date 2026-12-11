@@ -27,12 +27,12 @@ async function expressInterest(req, res, next) {
 
   try {
     // Verify recipient exists and is active
-    const [receiverRows] = await pool.query(
-      'SELECT id, full_name FROM users WHERE id = ? AND account_status = "active"',
+    const receiverRes = await pool.query(
+      "SELECT id, full_name FROM users WHERE id = $1 AND account_status = 'active'",
       [receiverId]
     );
 
-    if (receiverRows.length === 0) {
+    if (receiverRes.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'The selected user is not available or does not exist.'
@@ -40,10 +40,10 @@ async function expressInterest(req, res, next) {
     }
 
     // Gender wing protection: Verify sender and receiver genders match
-    const [senderProf] = await pool.query('SELECT gender FROM profiles WHERE user_id = ?', [senderId]);
-    const [receiverProf] = await pool.query('SELECT gender FROM profiles WHERE user_id = ?', [receiverId]);
-    const sGender = (senderProf[0]?.gender || '').toLowerCase();
-    const rGender = (receiverProf[0]?.gender || '').toLowerCase();
+    const senderProf = await pool.query('SELECT gender FROM profiles WHERE user_id = $1', [senderId]);
+    const receiverProf = await pool.query('SELECT gender FROM profiles WHERE user_id = $1', [receiverId]);
+    const sGender = (senderProf.rows[0]?.gender || '').toLowerCase();
+    const rGender = (receiverProf.rows[0]?.gender || '').toLowerCase();
 
     if (sGender && rGender && sGender !== rGender) {
       return res.status(403).json({
@@ -53,13 +53,13 @@ async function expressInterest(req, res, next) {
     }
 
     // Check existing active or pending interest
-    const [existing] = await pool.query(
-      'SELECT id, status FROM interests WHERE sender_user_id = ? AND receiver_user_id = ?',
+    const existing = await pool.query(
+      'SELECT id, status FROM interests WHERE sender_user_id = $1 AND receiver_user_id = $2',
       [senderId, receiverId]
     );
 
-    if (existing.length > 0) {
-      const currentStatus = existing[0].status;
+    if (existing.rows.length > 0) {
+      const currentStatus = existing.rows[0].status;
       if (currentStatus === 'pending' || currentStatus === 'accepted') {
         return res.status(409).json({
           success: false,
@@ -69,27 +69,27 @@ async function expressInterest(req, res, next) {
 
       // If previously withdrawn or rejected, re-activate as pending
       await pool.query(
-        'UPDATE interests SET status = "pending", message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        [message ? message.trim() : null, existing[0].id]
+        "UPDATE interests SET status = 'pending', message = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+        [message ? message.trim() : null, existing.rows[0].id]
       );
 
       return res.status(200).json({
         success: true,
         message: 'Interest request re-opened successfully.',
-        interestId: existing[0].id
+        interestId: existing.rows[0].id
       });
     }
 
     // Insert new interest
-    const [result] = await pool.query(
-      'INSERT INTO interests (sender_user_id, receiver_user_id, status, message) VALUES (?, ?, "pending", ?)',
+    const insertRes = await pool.query(
+      "INSERT INTO interests (sender_user_id, receiver_user_id, status, message) VALUES ($1, $2, 'pending', $3) RETURNING id",
       [senderId, receiverId, message ? message.trim() : null]
     );
 
     res.status(201).json({
       success: true,
       message: 'Interest request sent successfully!',
-      interestId: result.insertId
+      interestId: insertRes.rows[0].id
     });
   } catch (error) {
     next(error);
@@ -100,24 +100,24 @@ async function getReceivedInterests(req, res, next) {
   const currentUserId = req.session.userId;
 
   try {
-    const [rows] = await pool.query(
+    const result = await pool.query(
       `SELECT i.id, i.sender_user_id, i.status, i.message, i.created_at, i.updated_at,
-              u.full_name as sender_name, u.email as sender_email,
+              u.full_name AS sender_name, u.email AS sender_email,
               p.city, p.preferred_location, p.min_budget, p.max_budget,
               p.food_preference, p.smoking_preference, p.sleeping_schedule,
               p.cleanliness_preference, p.about_me
        FROM interests i
        JOIN users u ON i.sender_user_id = u.id
        LEFT JOIN profiles p ON i.sender_user_id = p.user_id
-       WHERE i.receiver_user_id = ?
+       WHERE i.receiver_user_id = $1
        ORDER BY i.created_at DESC`,
       [currentUserId]
     );
 
     res.status(200).json({
       success: true,
-      count: rows.length,
-      interests: rows
+      count: result.rows.length,
+      interests: result.rows
     });
   } catch (error) {
     next(error);
@@ -128,24 +128,24 @@ async function getSentInterests(req, res, next) {
   const currentUserId = req.session.userId;
 
   try {
-    const [rows] = await pool.query(
+    const result = await pool.query(
       `SELECT i.id, i.receiver_user_id, i.status, i.message, i.created_at, i.updated_at,
-              u.full_name as receiver_name,
+              u.full_name AS receiver_name,
               p.city, p.preferred_location, p.min_budget, p.max_budget,
               p.food_preference, p.smoking_preference, p.sleeping_schedule,
               p.cleanliness_preference, p.about_me
        FROM interests i
        JOIN users u ON i.receiver_user_id = u.id
        LEFT JOIN profiles p ON i.receiver_user_id = p.user_id
-       WHERE i.sender_user_id = ?
+       WHERE i.sender_user_id = $1
        ORDER BY i.created_at DESC`,
       [currentUserId]
     );
 
     res.status(200).json({
       success: true,
-      count: rows.length,
-      interests: rows
+      count: result.rows.length,
+      interests: result.rows
     });
   } catch (error) {
     next(error);
@@ -173,23 +173,22 @@ async function updateInterestStatus(req, res, next) {
   }
 
   try {
-    const [rows] = await pool.query(
-      'SELECT id, sender_user_id, receiver_user_id, status FROM interests WHERE id = ?',
+    const result = await pool.query(
+      'SELECT id, sender_user_id, receiver_user_id, status FROM interests WHERE id = $1',
       [interestId]
     );
 
-    if (rows.length === 0) {
+    if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Interest record not found.'
       });
     }
 
-    const interest = rows[0];
+    const interest = result.rows[0];
 
     // Authorization checks
     if (status === 'withdrawn') {
-      // Only the sender can withdraw their interest
       if (interest.sender_user_id !== currentUserId) {
         return res.status(403).json({
           success: false,
@@ -197,7 +196,6 @@ async function updateInterestStatus(req, res, next) {
         });
       }
     } else if (status === 'accepted' || status === 'rejected') {
-      // Only the receiver can accept or reject
       if (interest.receiver_user_id !== currentUserId) {
         return res.status(403).json({
           success: false,
@@ -207,7 +205,7 @@ async function updateInterestStatus(req, res, next) {
     }
 
     await pool.query(
-      'UPDATE interests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      'UPDATE interests SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [status, interestId]
     );
 

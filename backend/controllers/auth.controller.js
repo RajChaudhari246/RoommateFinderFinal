@@ -3,7 +3,7 @@
  * Handles user registration, login, session generation, logout, and auth check.
  */
 const bcrypt = require('bcryptjs');
-const { pool } = require('../config/database');
+const { pool, getClient } = require('../config/database');
 
 async function register(req, res, next) {
   const { full_name, email, password, gender } = req.body;
@@ -21,19 +21,19 @@ async function register(req, res, next) {
     }
   }
 
-  let connection;
+  let client;
   try {
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
+    client = await getClient();
+    await client.query('BEGIN');
 
     // Check duplicate email
-    const [existing] = await connection.query(
-      'SELECT id FROM users WHERE email = ?',
+    const existing = await client.query(
+      'SELECT id FROM users WHERE email = $1',
       [normalizedEmail]
     );
 
-    if (existing.length > 0) {
-      await connection.rollback();
+    if (existing.rows.length > 0) {
+      await client.query('ROLLBACK');
       return res.status(409).json({
         success: false,
         message: 'An account with this email address already exists. Please log in.'
@@ -44,28 +44,28 @@ async function register(req, res, next) {
     const saltRounds = 10;
     const passwordHash = await bcrypt.hash(password, saltRounds);
 
-    // Insert user
-    const [userResult] = await connection.query(
-      'INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)',
+    // Insert user and retrieve generated ID
+    const userResult = await client.query(
+      'INSERT INTO users (full_name, email, password_hash) VALUES ($1, $2, $3) RETURNING id',
       [trimmedName, normalizedEmail, passwordHash]
     );
 
-    const userId = userResult.insertId;
+    const userId = userResult.rows[0].id;
 
     // Create default profile record with assigned gender
-    await connection.query(
+    await client.query(
       `INSERT INTO profiles (user_id, gender, city, preferred_location, min_budget, max_budget, is_complete)
-       VALUES (?, ?, 'Shirpur', 'Not Specified', 0.00, 0.00, FALSE)`,
+       VALUES ($1, $2, 'Shirpur', 'Not Specified', 0.00, 0.00, FALSE)`,
       [userId, normalizedGender]
     );
 
     // Create default preferences record with matching preferred gender wing
-    await connection.query(
-      'INSERT INTO preferences (user_id, preferred_gender) VALUES (?, ?)',
+    await client.query(
+      'INSERT INTO preferences (user_id, preferred_gender) VALUES ($1, $2)',
       [userId, normalizedGender]
     );
 
-    await connection.commit();
+    await client.query('COMMIT');
 
     // Regenerate session to prevent session fixation
     req.session.regenerate((err) => {
@@ -91,12 +91,17 @@ async function register(req, res, next) {
         }
       });
     });
-
   } catch (error) {
-    if (connection) await connection.rollback();
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackErr) {
+        console.error('[Register Rollback Error]:', rollbackErr.message);
+      }
+    }
     next(error);
   } finally {
-    if (connection) connection.release();
+    if (client) client.release();
   }
 }
 
@@ -105,16 +110,16 @@ async function login(req, res, next) {
   const normalizedEmail = (email || '').toLowerCase().trim();
 
   try {
-    const [users] = await pool.query(
+    const result = await pool.query(
       `SELECT u.id, u.full_name, u.email, u.password_hash, u.account_status, u.role,
               p.gender, p.is_complete, p.city, p.min_budget, p.max_budget
        FROM users u
        LEFT JOIN profiles p ON u.id = p.user_id
-       WHERE u.email = ?`,
+       WHERE u.email = $1`,
       [normalizedEmail]
     );
 
-    if (users.length === 0) {
+    if (result.rows.length === 0) {
       // Avoid revealing whether account exists
       return res.status(401).json({
         success: false,
@@ -122,7 +127,7 @@ async function login(req, res, next) {
       });
     }
 
-    const user = users[0];
+    const user = result.rows[0];
 
     if (user.account_status !== 'active') {
       return res.status(403).json({
@@ -164,7 +169,6 @@ async function login(req, res, next) {
         }
       });
     });
-
   } catch (error) {
     next(error);
   }
@@ -179,7 +183,7 @@ async function logout(req, res, next) {
     if (err) {
       return next(err);
     }
-    res.clearCookie('connect.sid');
+    res.clearCookie('roommate_sid');
     return res.status(200).json({
       success: true,
       message: 'Logged out successfully.'
@@ -197,19 +201,19 @@ async function me(req, res, next) {
   }
 
   try {
-    const [rows] = await pool.query(
+    const result = await pool.query(
       `SELECT u.id, u.full_name, u.email, u.role, u.created_at,
               p.gender, p.is_complete, p.city, p.preferred_location, p.min_budget, p.max_budget,
               p.food_preference, p.smoking_preference, p.study_schedule, p.sleeping_schedule,
               p.cleanliness_preference, p.preferred_roommate_count, p.about_me
        FROM users u
        LEFT JOIN profiles p ON u.id = p.user_id
-       WHERE u.id = ? AND u.account_status = 'active'`,
+       WHERE u.id = $1 AND u.account_status = 'active'`,
       [req.session.userId]
     );
 
-    if (rows.length === 0) {
-      req.session.destroy();
+    if (result.rows.length === 0) {
+      req.session.destroy(() => {});
       return res.status(401).json({
         success: false,
         authenticated: false,
@@ -217,7 +221,7 @@ async function me(req, res, next) {
       });
     }
 
-    const userData = rows[0];
+    const userData = result.rows[0];
     req.session.userRole = userData.role || 'user';
     req.session.userGender = userData.gender || null;
 

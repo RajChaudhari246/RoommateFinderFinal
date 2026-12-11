@@ -1,18 +1,19 @@
 # Roommate Finder - Database Documentation
 
 ## Database Architecture
-The application uses **MySQL 8.0+** with relational integrity, foreign key constraints, unique indexes, and check constraints.
+The application uses **Supabase PostgreSQL (15+)** via the official `pg` connection pool with relational integrity, foreign key constraints, unique indexes, check constraints, and persistent Express session storage (`connect-pg-simple`).
 
 ### Schema Entity Relationship
 ```
 +--------------------+            +------------------------+
 |      users         | 1        1 |       profiles         |
 +--------------------+------------+------------------------+
-| id (PK)            |            | id (PK)                |
+| id (PK, IDENTITY)  |            | id (PK, IDENTITY)      |
 | full_name          |            | user_id (FK -> users)  |
 | email (UNIQUE)     |            | min_budget, max_budget |
-| password_hash      |            | city, location         |
+| password_hash      |            | city, location, gender |
 | account_status     |            | food, smoking, sleep   |
+| role               |            | security_*, is_complete|
 +--------------------+            +------------------------+
          | 1                                 |
          |                                   |
@@ -20,34 +21,49 @@ The application uses **MySQL 8.0+** with relational integrity, foreign key const
 +--------------------+            +------------------------+
 |    preferences     |            |       interests        |
 +--------------------+            +------------------------+
-| id (PK)            |            | id (PK)                |
+| id (PK, IDENTITY)  |            | id (PK, IDENTITY)      |
 | user_id (FK)       |            | sender_user_id (FK)    |
-| preferred_location |            | receiver_user_id (FK)  |
-| min/max budget     |            | status (pending, etc.) |
-| food, smoking, etc.|            | message                |
-+--------------------+            +------------------------+
+| preferred_gender   |            | receiver_user_id (FK)  |
+| preferred_location |            | status (pending, etc.) |
+| min/max budget     |            | message                |
+| food, smoking, etc.|            +------------------------+
++--------------------+
+
++--------------------+
+|     sessions       |
++--------------------+
+| sid (PK)           |
+| sess (JSON)        |
+| expire (TIMESTAMP) |
++--------------------+
 ```
 
 ## How to Initialize
 
-1. Make sure your MySQL service is running.
-2. Ensure you have created a `.env` file from `.env.example`:
+1. Create a `.env` file from `.env.example`:
    ```bash
    cp .env.example .env
    ```
-3. Update `DB_USER` and `DB_PASSWORD` to your MySQL credentials.
-4. Run the automated database initializer:
+2. Set `DATABASE_URL` to your Supabase PostgreSQL connection string (direct or pooler).
+3. Run the automated database migration initializer:
    ```bash
    npm run db:init
    ```
-5. Optionally seed the demo roommate profiles:
+4. Optionally migrate preserved records from the legacy `database/roommate.sqlite` backup (requires Node 22.5+):
+   ```bash
+   npm run db:migrate-sqlite
+   ```
+5. Or seed development demo profiles (non-production only):
    ```bash
    npm run db:seed
    ```
+6. Inspect current PostgreSQL table contents:
+   ```bash
+   npm run db:view
+   ```
 
-## Manual SQL Execution (Alternative)
-If you prefer running SQL scripts using the MySQL command-line or MySQL Workbench:
-```bash
-mysql -u root -p < database/schema.sql
-mysql -u root -p < database/seed.sql
-```
+## Manual SQL Execution (Supabase SQL Editor or `psql`)
+Run the ordered migration files in `database/migrations/` (or `database/schema.sql`):
+1. `database/migrations/001_initial_schema.sql`
+2. `database/migrations/002_sessions_table.sql`
+3. Optional dev seed: `database/seed.sql`

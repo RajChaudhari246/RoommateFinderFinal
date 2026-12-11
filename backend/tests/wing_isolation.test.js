@@ -2,6 +2,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const app = require('../app');
+const { closePool } = require('../config/database');
 
 describe('Gender Wing Isolation & Access Control Security Tests', () => {
   let server;
@@ -22,6 +23,7 @@ describe('Gender Wing Isolation & Access Control Security Tests', () => {
     await new Promise((resolve) => {
       server.close(resolve);
     });
+    await closePool();
   });
 
   async function loginAs(email, password = 'Password@123') {

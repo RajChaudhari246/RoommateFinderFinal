@@ -2,7 +2,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const app = require('../app');
-const { pool } = require('../config/database');
+const { pool, closePool } = require('../config/database');
 
 describe('Admin Portal & User Management Integration Tests', () => {
   let server;
@@ -23,6 +23,7 @@ describe('Admin Portal & User Management Integration Tests', () => {
     await new Promise((resolve) => {
       server.close(resolve);
     });
+    await closePool();
   });
 
   test('GET /admin serves admin.html with 200 OK', async () => {
