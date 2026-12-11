@@ -1,11 +1,11 @@
 /**
  * Server Entry Point
- * Validates environment, tests database connection, and starts Express HTTP server.
+ * Validates environment, tests PostgreSQL connection, and starts Express HTTP server.
  */
 require('dotenv').config();
 const http = require('http');
 const app = require('./app');
-const { testConnection, pool } = require('./config/database');
+const { testConnection, closePool } = require('./config/database');
 
 const PORT = parseInt(process.env.PORT, 10) || 3000;
 
@@ -14,14 +14,14 @@ async function startServer() {
   console.log('       ROOMMATE FINDER - SERVER STARTUP          ');
   console.log('==================================================');
 
-  // Verify Database Connection
+  // Verify PostgreSQL Connection
   const isConnected = await testConnection();
   if (!isConnected) {
-    console.warn('\n[Warning] Could not establish connection to SQLite database.');
+    console.warn('\n[Warning] Could not establish connection to Supabase PostgreSQL.');
     console.warn('The application is starting, but database queries may fail.');
-    console.warn('Run "npm run db:init" to initialize your database.\n');
+    console.warn('Verify DATABASE_URL in .env and run "npm run db:init" to initialize your schema.\n');
   } else {
-    console.log('[Database] Ready to process requests.');
+    console.log('[Database] Supabase PostgreSQL ready to process requests.');
   }
 
   const server = http.createServer(app);
@@ -34,15 +34,22 @@ async function startServer() {
   });
 
   // Graceful Shutdown
+  let shuttingDown = false;
   function handleGracefulShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
     console.log(`\nReceived ${signal}. Gracefully shutting down...`);
     server.close(async () => {
       console.log('HTTP server closed.');
       try {
-        await pool.end();
-        console.log('SQLite database connection closed.');
+        if (app.locals && app.locals.sessionStore && typeof app.locals.sessionStore.close === 'function') {
+          app.locals.sessionStore.close();
+        }
+        await closePool();
+        console.log('PostgreSQL connection pool closed.');
       } catch (err) {
-        console.error('Error closing SQLite database:', err.message);
+        console.error('Error closing PostgreSQL pool:', err.message);
       }
       process.exit(0);
     });

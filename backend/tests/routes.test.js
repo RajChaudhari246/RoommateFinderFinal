@@ -2,6 +2,7 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const app = require('../app');
+const { closePool } = require('../config/database');
 
 describe('Express Server & Routing Integration Tests', () => {
   let server;
@@ -22,6 +23,7 @@ describe('Express Server & Routing Integration Tests', () => {
     await new Promise((resolve) => {
       server.close(resolve);
     });
+    await closePool();
   });
 
   test('GET / serves homepage index.html with 200 OK', async () => {

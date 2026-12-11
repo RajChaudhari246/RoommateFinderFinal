@@ -81,6 +81,12 @@ const api = {
       ).toString();
       return request(`/roommates${query ? `?${query}` : ''}`);
     },
+    getMapAreas: (params = {}) => {
+      const query = new URLSearchParams(
+        Object.entries(params).filter(([_, v]) => v !== undefined && v !== null && v !== '')
+      ).toString();
+      return request(`/roommates/map-areas${query ? `?${query}` : ''}`);
+    },
     getCompatibility: (id) => request(`/roommates/${id}/compatibility`)
   },
   interests: {

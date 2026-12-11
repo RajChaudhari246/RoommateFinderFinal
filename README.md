@@ -16,7 +16,7 @@ Finding a compatible roommate is one of the most critical decisions in shared ap
 
 - Provide secure user registration, session management, and profile customization.
 - Enable users to separate their personal habits from their desired roommate criteria.
-- Deliver real-time multi-filter search backed by parameterized MySQL queries.
+- Deliver real-time multi-filter search backed by parameterized PostgreSQL queries.
 - Implement an explainable, deterministic compatibility engine (0–100%) that highlights why two people match.
 - Provide a full interest and connection workflow where users can express interest, include an introductory note, and accept or decline requests.
 
@@ -26,8 +26,8 @@ Finding a compatible roommate is one of the most critical decisions in shared ap
 
 - **Frontend**: Semantic HTML5, Vanilla CSS3 (Custom Design System, Responsive Flexbox & Grid, CSS variables), Vanilla JavaScript (ES6+), Fetch API.
 - **Backend**: Node.js (v18+ or v24+), Express.js.
-- **Database**: MySQL 8.0+ with `mysql2/promise` connection pool.
-- **Session & Security**: `express-session` backed by `express-mysql-session` persistent store, `bcryptjs` password hashing, `helmet` HTTP security headers, and `express-rate-limit` endpoint protection.
+- **Database**: Supabase PostgreSQL (15+) with `pg` connection pool (`Pool`).
+- **Session & Security**: `express-session` backed by `connect-pg-simple` persistent PostgreSQL store, `bcryptjs` password hashing, `helmet` HTTP security headers, and `express-rate-limit` endpoint protection.
 - **Testing**: Built-in `node:test` and `node:assert`.
 
 ---
@@ -55,7 +55,7 @@ Finding a compatible roommate is one of the most critical decisions in shared ap
                Session Storage Pool  |         |  Application Data Queries
                                      v         v
                       +---------------------------------------+
-                      |            MYSQL 8.0+                 |
+                      |        SUPABASE POSTGRESQL              |
                       | - users                               |
                       | - profiles                            |
                       | - preferences                         |
@@ -111,7 +111,7 @@ RoommateFinal_final/
 │   ├── app.js                  # Express middleware, sessions & routes
 │   │
 │   ├── config/
-│   │   └── database.js         # MySQL2 connection pool configuration
+│   │   └── database.js         # PostgreSQL connection pool configuration (pg)
 │   │
 │   ├── controllers/
 │   │   ├── auth.controller.js
@@ -144,10 +144,13 @@ RoommateFinal_final/
 │       └── routes.test.js             # Server integration & route tests
 │
 ├── database/
-│   ├── schema.sql              # Relational tables, indexes, constraints
-│   ├── seed.sql                # 8 realistic sample roommate profiles
-│   ├── init.js                 # Automated database initialization script
+│   ├── migrations/             # Ordered PostgreSQL SQL migrations
+│   ├── schema.sql              # Relational tables, indexes, constraints (PostgreSQL)
+│   ├── seed.sql                # Sample roommate profiles (PostgreSQL)
+│   ├── init.js                 # Automated PostgreSQL migration runner
 │   ├── seed.js                 # Automated seed data loader script
+│   ├── migrate-sqlite-to-pg.js # Legacy SQLite -> Supabase PostgreSQL data migrator
+│   ├── view.js                 # PostgreSQL table viewer utility
 │   └── README.md               # Detailed database documentation
 │
 ├── .env.example                # Template for environment configuration
@@ -162,7 +165,7 @@ RoommateFinal_final/
 
 1. **Node.js**: Version 18.0.0 or higher (v24 LTS tested).
 2. **npm**: Version 9.0.0 or higher.
-3. **MySQL**: Version 8.0 or higher, running locally on port 3306 (or configured host).
+3. **PostgreSQL**: Supabase PostgreSQL project (or local PostgreSQL 15+).
 
 ---
 
@@ -178,16 +181,13 @@ Copy the `.env.example` file to `.env`:
 ```bash
 cp .env.example .env
 ```
-Open `.env` in an editor and enter your MySQL credentials:
+Open `.env` in an editor and enter your Supabase PostgreSQL `DATABASE_URL`:
 ```env
 PORT=3000
 NODE_ENV=development
 
-DB_HOST=localhost
-DB_PORT=3306
-DB_NAME=roommate_finder
-DB_USER=root
-DB_PASSWORD=your_actual_mysql_password
+DATABASE_URL=postgresql://postgres:your_password@db.your_project_ref.supabase.co:5432/postgres
+DB_SSL=true
 
 SESSION_SECRET=replace_with_a_secure_random_string_32_chars
 ```
@@ -197,14 +197,18 @@ SESSION_SECRET=replace_with_a_secure_random_string_32_chars
 npm install
 ```
 
-### Step 4: Initialize MySQL Database Schema
-Run the automated initialization script to create the `roommate_finder` database and tables:
+### Step 4: Initialize PostgreSQL Database Schema
+Run the automated migration script to create all tables and indexes in Supabase PostgreSQL:
 ```bash
 npm run db:init
 ```
 
-### Step 5: (Optional) Seed Sample Profiles
-Populate the database with 8 diverse pre-configured roommate profiles across multiple cities (New York, Boston, San Francisco, Chicago, Austin):
+### Step 5: (Optional) Migrate Existing SQLite Backup or Seed Demo Profiles
+To migrate existing records from `database/roommate.sqlite` into Supabase PostgreSQL:
+```bash
+npm run db:migrate-sqlite
+```
+Or populate development demo profiles (non-production):
 ```bash
 npm run db:seed
 ```
@@ -296,9 +300,9 @@ Test coverage includes:
 ## 11. Security Features
 
 1. **Bcrypt Password Hashing**: Passwords are never stored in plaintext and hashed with 10 salt rounds.
-2. **Server-Side Session Store**: Sessions are persisted in the MySQL `sessions` table. No sensitive user IDs or authentication tokens are stored in browser `localStorage`.
+2. **Server-Side Session Store**: Sessions are persisted in the PostgreSQL `sessions` table via `connect-pg-simple`. No sensitive user IDs or authentication tokens are stored in browser `localStorage`.
 3. **Session Fixation Defense**: Sessions are automatically regenerated upon login and registration.
-4. **Parameterized SQL Queries**: All database interactions use prepared statements (`?` placeholders) to eliminate SQL injection vulnerabilities.
+4. **Parameterized SQL Queries**: All database interactions use PostgreSQL parameterized statements (`$1`, `$2`, ...) to eliminate SQL injection vulnerabilities.
 5. **Brute Force Rate Limiting**: Authentication endpoints are rate-limited via `express-rate-limit`.
 6. **HTTP Security Headers**: Configured with `helmet` for strict MIME type sniffing defense and XSS mitigation.
 7. **Strict Authorization**: Updating or deleting a profile operates exclusively on `req.session.userId`, preventing privilege escalation.
@@ -307,9 +311,7 @@ Test coverage includes:
 
 ## 12. Troubleshooting & Common Issues
 
-- **Access Denied for user 'root'@'localhost'**:
-  Ensure the password in `.env` matches your MySQL root password. You can test connection by running `npm run db:init`.
-- **MySQL Connection Refused (`ECONNREFUSED`)**:
-  Verify the MySQL service is started (e.g. `Start-Service MySQL80` on Windows PowerShell or `services.msc`).
+- **PostgreSQL Connection / Authentication Error**:
+  Verify `DATABASE_URL` in `.env`, ensure SSL is enabled (`DB_SSL=true`) for Supabase, and test connectivity with `npm run db:init`.
 - **Session expires unexpectedly**:
   Check that cookies are permitted in your browser and your system clock is synchronized.

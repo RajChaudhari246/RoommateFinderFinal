@@ -31,19 +31,19 @@ async function changePassword(req, res, next) {
   }
 
   try {
-    const [rows] = await pool.query(
-      'SELECT password_hash FROM users WHERE id = ?',
+    const result = await pool.query(
+      'SELECT password_hash FROM users WHERE id = $1',
       [userId]
     );
 
-    if (rows.length === 0) {
+    if (result.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'User account not found.'
       });
     }
 
-    const isMatch = await bcrypt.compare(current_password, rows[0].password_hash);
+    const isMatch = await bcrypt.compare(current_password, result.rows[0].password_hash);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -55,7 +55,7 @@ async function changePassword(req, res, next) {
     const newHash = await bcrypt.hash(new_password, saltRounds);
 
     await pool.query(
-      'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      'UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
       [newHash, userId]
     );
 
@@ -72,18 +72,18 @@ async function getAccountDetails(req, res, next) {
   const userId = req.session.userId;
 
   try {
-    const [rows] = await pool.query(
-      'SELECT id, full_name, email, account_status, created_at FROM users WHERE id = ?',
+    const result = await pool.query(
+      'SELECT id, full_name, email, account_status, created_at FROM users WHERE id = $1',
       [userId]
     );
 
-    if (rows.length === 0) {
+    if (result.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
     res.status(200).json({
       success: true,
-      account: rows[0]
+      account: result.rows[0]
     });
   } catch (error) {
     next(error);
@@ -102,12 +102,12 @@ async function deactivateAccount(req, res, next) {
   }
 
   try {
-    const [rows] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [userId]);
-    if (rows.length === 0) {
+    const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
+    if (result.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
-    const isMatch = await bcrypt.compare(password, rows[0].password_hash);
+    const isMatch = await bcrypt.compare(password, result.rows[0].password_hash);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -116,12 +116,15 @@ async function deactivateAccount(req, res, next) {
     }
 
     await pool.query(
-      'UPDATE users SET account_status = "inactive", updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+      "UPDATE users SET account_status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE id = $1",
       [userId]
     );
 
-    req.session.destroy(() => {
-      res.clearCookie('connect.sid');
+    req.session.destroy((err) => {
+      if (err) {
+        return next(err);
+      }
+      res.clearCookie('roommate_sid');
       res.status(200).json({
         success: true,
         message: 'Your account has been deactivated.'

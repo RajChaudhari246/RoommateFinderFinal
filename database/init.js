@@ -1,68 +1,86 @@
 /**
- * Roommate Finder - Automated Database Initializer
- * Creates the SQLite database file and executes schema.sql to build all tables and indexes.
+ * Roommate Finder - Automated PostgreSQL Database Initializer
+ * Executes SQL migrations from database/migrations/ against Supabase PostgreSQL.
  */
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-const { open } = require('sqlite');
-const sqlite3 = require('sqlite3').verbose();
+const { pool, testConnection, closePool } = require('../backend/config/database');
 
-const DB_DIR = path.join(__dirname);
-const SQLITE_FILE = process.env.SQLITE_PATH || path.join(DB_DIR, 'roommate.sqlite');
-const SCHEMA_FILE = path.join(DB_DIR, 'schema.sql');
+const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
-async function initializeDatabase() {
+async function initializeDatabase({ closeAfter = true } = {}) {
   console.log('==================================================');
-  console.log('--- Roommate Finder: SQLite Database Initializer ---');
+  console.log('--- Roommate Finder: PostgreSQL Initializer    ---');
   console.log('==================================================');
-  console.log(`Database path: ${SQLITE_FILE}`);
-  console.log(`Schema file:   ${SCHEMA_FILE}`);
 
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
+    const connected = await testConnection();
+    if (!connected) {
+      throw new Error('Cannot connect to PostgreSQL. Check DATABASE_URL in your environment.');
     }
 
-    if (!fs.existsSync(SCHEMA_FILE)) {
-      throw new Error(`Schema file not found at: ${SCHEMA_FILE}`);
+    if (!fs.existsSync(MIGRATIONS_DIR)) {
+      throw new Error(`Migrations directory not found at: ${MIGRATIONS_DIR}`);
     }
 
-    const schemaSql = fs.readFileSync(SCHEMA_FILE, 'utf8');
+    const migrationFiles = fs
+      .readdirSync(MIGRATIONS_DIR)
+      .filter((file) => file.endsWith('.sql'))
+      .sort();
 
-    console.log('[Init] Opening SQLite database connection...');
-    const db = await open({
-      filename: SQLITE_FILE,
-      driver: sqlite3.Database
+    if (migrationFiles.length === 0) {
+      throw new Error('No .sql migration files found in database/migrations/');
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const file of migrationFiles) {
+        const filePath = path.join(MIGRATIONS_DIR, file);
+        const sql = fs.readFileSync(filePath, 'utf8');
+        console.log(`[Init] Applying migration: ${file}...`);
+        await client.query(sql);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    const tablesRes = await pool.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+    );
+    console.log('\n✓ PostgreSQL tables verified successfully:');
+    tablesRes.rows.forEach((row) => {
+      console.log(`  - Table: ${row.tablename}`);
     });
 
-    await db.run('PRAGMA foreign_keys = ON;');
-    await db.run('PRAGMA journal_mode = WAL;');
-
-    console.log('[Init] Executing schema.sql DDL script...');
-    await db.exec(schemaSql);
-
-    const tables = await db.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
-
-    console.log('\n✓ SQLite database and tables verified successfully:');
-    tables.forEach(row => {
-      console.log(`  - Table: ${row.name}`);
+    const indexesRes = await pool.query(
+      "SELECT indexname, tablename FROM pg_indexes WHERE schemaname = 'public' ORDER BY tablename, indexname"
+    );
+    console.log('\n✓ Indexes verified:');
+    indexesRes.rows.forEach((idx) => {
+      console.log(`  - ${idx.indexname} on ${idx.tablename}`);
     });
-
-    const indexes = await db.all("SELECT name, tbl_name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%' ORDER BY tbl_name");
-    console.log('\n✓ Indexes created:');
-    indexes.forEach(idx => {
-      console.log(`  - ${idx.name} on ${idx.tbl_name}`);
-    });
-
-    await db.close();
 
     console.log('\n==================================================');
-    console.log('✓ SQLite database initialized successfully from schema.sql!');
+    console.log('✓ PostgreSQL schema initialized successfully!');
     console.log('==================================================\n');
+
+    if (closeAfter) {
+      await closePool();
+    }
     return true;
   } catch (err) {
     console.error('\n✗ Database initialization failed:', err.message);
+    if (closeAfter) {
+      try {
+        await closePool();
+      } catch (_) {}
+    }
     if (require.main === module) {
       process.exit(1);
     }

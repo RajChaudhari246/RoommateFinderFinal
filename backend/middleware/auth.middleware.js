@@ -22,20 +22,20 @@ async function requireAdmin(req, res, next) {
     });
   }
 
-  // Fast path: session already has role
-  if (req.session.userRole === 'admin') {
-    return next();
-  }
-
-  // Fallback check against database for active sessions created prior to role migration
+  // Always verify active status and admin role from database or fast-path with active check
   try {
-    const [rows] = await pool.query('SELECT role, account_status FROM users WHERE id = ?', [req.session.userId]);
-    if (rows.length > 0 && rows[0].account_status === 'active' && rows[0].role === 'admin') {
+    const result = await pool.query(
+      'SELECT role, account_status FROM users WHERE id = $1',
+      [req.session.userId]
+    );
+    const user = result.rows[0];
+    if (user && user.account_status === 'active' && user.role === 'admin') {
       req.session.userRole = 'admin';
       return next();
     }
   } catch (err) {
     console.error('[requireAdmin Auth Error]:', err.message);
+    return next(err);
   }
 
   return res.status(403).json({

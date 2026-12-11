@@ -5,10 +5,10 @@ require('dotenv').config();
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
-const SQLiteStore = require('connect-sqlite3')(session);
+const pgSession = require('connect-pg-simple')(session);
 const helmet = require('helmet');
 
-const { pool, dbConfig } = require('./config/database');
+const { pool } = require('./config/database');
 const { apiLimiter } = require('./middleware/rateLimiter.middleware');
 const { errorHandler, notFoundHandler } = require('./middleware/error.middleware');
 
@@ -47,20 +47,22 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Persistent Session Store in SQLite (connect-sqlite3)
-const sessionStore = new SQLiteStore({
-  db: 'sessions.sqlite',
-  table: 'sessions',
-  dir: path.join(__dirname, '../database'),
-  concurrentDb: true,
-  createDirIfNotExists: true
+// Persistent Session Store in Supabase PostgreSQL (connect-pg-simple)
+const isProduction = process.env.NODE_ENV === 'production';
+const isTest = process.env.NODE_ENV === 'test';
+
+const sessionStore = new pgSession({
+  pool,
+  tableName: 'sessions',
+  createTableIfMissing: true,
+  pruneSessionInterval: isTest ? false : 60 * 15
 });
 
-const isProduction = process.env.NODE_ENV === 'production';
+app.locals.sessionStore = sessionStore;
 
 app.use(
   session({
-    key: 'roommate_sid',
+    name: 'roommate_sid',
     secret: process.env.SESSION_SECRET || 'fallback_development_session_secret_2026',
     store: sessionStore,
     resave: false,
@@ -88,8 +90,9 @@ app.use('/api/interests', interestsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Static Frontend Asset Serving
+// Static Frontend Asset Serving & Local Vendor Assets (Leaflet)
 const frontendDir = path.join(__dirname, '../frontend');
+app.use('/vendor/leaflet', express.static(path.join(__dirname, '../node_modules/leaflet/dist')));
 app.use(express.static(frontendDir));
 
 // Clean URL routing helpers for user-facing HTML pages
