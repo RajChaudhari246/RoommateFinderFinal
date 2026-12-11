@@ -90,8 +90,9 @@ app.use('/api/interests', interestsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Static Frontend Asset Serving
+// Static Frontend Asset Serving & Local Vendor Assets (Leaflet)
 const frontendDir = path.join(__dirname, '../frontend');
+app.use('/vendor/leaflet', express.static(path.join(__dirname, '../node_modules/leaflet/dist')));
 app.use(express.static(frontendDir));
 
 // Clean URL routing helpers for user-facing HTML pages

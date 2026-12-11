@@ -7,6 +7,7 @@
   <meta name="description" content="Discover verified roommates in India who match your accommodation budget, lifestyle habits, and safety protocols. Zero brokerage, genuine matches.">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/roommates.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body>
 
@@ -134,6 +135,24 @@
       <!-- Section Notice Banner (Dynamic when in Girls/Boys wing) -->
       <div id="section-notice-banner"></div>
 
+      <!-- Interactive Area Room Availability Map -->
+      <section class="area-map-card" id="area-map-section" aria-label="Available Rooms Map">
+        <div class="area-map-header">
+          <div class="area-map-title-group">
+            <h3>🗺️ Available Rooms by Area</h3>
+            <p class="area-map-subtitle">Click any neighborhood pin or area card to see available rooms and filter listings.</p>
+          </div>
+          <div class="area-map-meta-actions">
+            <span class="area-map-summary-pill" id="discovery-map-summary">Loading area availability...</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-collapse-map">Hide Map</button>
+          </div>
+        </div>
+        <div class="area-map-grid">
+          <div id="discovery-area-map" class="area-map-canvas"></div>
+          <div id="discovery-area-list" class="area-list-panel"></div>
+        </div>
+      </section>
+
       <!-- Search Summary Badge (Displays active criteria summary) -->
       <div id="search-summary-bar" style="display: none; background: #ffffff; border: 1px solid var(--slate-200); border-radius: var(--radius-md); padding: 0.65rem 1rem; font-size: 0.875rem; color: var(--slate-600); align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -154,6 +173,9 @@
         </div>
 
         <div class="toolbar-right">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-map" title="Toggle Area Map">
+            🗺️ Map
+          </button>
           <div class="sort-select-wrap">
             <label for="sort-by-select">Sort by:</label>
             <select id="sort-by-select" class="sort-select">
@@ -447,6 +469,8 @@
 
   <script src="/js/api.js"></script>
   <script src="/js/auth.js"></script>
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/js/area-map.js"></script>
   <script src="/js/roommates.js"></script>
 </body>
 </html>

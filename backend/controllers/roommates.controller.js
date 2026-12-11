@@ -5,6 +5,7 @@
  */
 const { pool } = require('../config/database');
 const { calculateCompatibility } = require('../services/compatibility.service');
+const { aggregateRoomAvailabilityByArea } = require('../services/location.service');
 
 async function getRoommates(req, res, next) {
   const currentUserId = req.session ? req.session.userId : null;
@@ -311,7 +312,104 @@ async function getRoommateCompatibility(req, res, next) {
   }
 }
 
+/**
+ * Returns aggregated room/flatmate availability by geographic area for the map.
+ * Respects gender wing isolation for authenticated non-admin users and never
+ * exposes personal PII to unauthenticated visitors.
+ */
+async function getRoomAvailabilityMap(req, res, next) {
+  const currentUserId = req.session ? req.session.userId : null;
+  const isAdmin = req.session ? req.session.userRole === 'admin' : false;
+  const { gender, section, location, minBudget, maxBudget } = req.query;
+
+  try {
+    let userGender = req.session ? req.session.userGender : null;
+    if (currentUserId && !userGender) {
+      const profRes = await pool.query('SELECT gender FROM profiles WHERE user_id = $1', [currentUserId]);
+      userGender = profRes.rows[0]?.gender || null;
+      if (userGender && req.session) req.session.userGender = userGender;
+    }
+
+    const reqGenderLower = (gender || (section === 'female' ? 'female' : section === 'male' ? 'male' : null) || '').toLowerCase();
+    const isReqGirls = reqGenderLower === 'female' || reqGenderLower === 'girls';
+    const isReqBoys = reqGenderLower === 'male' || reqGenderLower === 'boys';
+
+    if (userGender && !isAdmin) {
+      const uGenLower = userGender.toLowerCase();
+      if (uGenLower === 'male' && isReqGirls) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access Denied: The Girls Safe Wing is strictly reserved for verified female members.'
+        });
+      }
+      if (uGenLower === 'female' && isReqBoys) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access Denied: The Boys Living Wing is reserved for male members.'
+        });
+      }
+    }
+
+    let sql = `
+      SELECT p.city, p.preferred_location, p.gender, p.min_budget, p.max_budget, p.college_or_workplace
+      FROM users u
+      JOIN profiles p ON u.id = p.user_id
+      WHERE u.account_status = 'active'
+        AND p.is_complete = TRUE
+    `;
+
+    const params = [];
+    const addParam = (val) => {
+      params.push(val);
+      return `$${params.length}`;
+    };
+
+    if (currentUserId) {
+      sql += ` AND u.id != ${addParam(currentUserId)}`;
+    }
+
+    let wingScope = 'all';
+    if (!isAdmin && userGender) {
+      const enforceGender = userGender.toLowerCase() === 'female' ? 'Female' : 'Male';
+      wingScope = enforceGender.toLowerCase();
+      sql += ` AND LOWER(p.gender) = LOWER(${addParam(enforceGender)})`;
+    } else {
+      const targetGender = gender || (section === 'female' ? 'Female' : section === 'male' ? 'Male' : null);
+      if (targetGender && targetGender !== 'all' && targetGender !== 'any') {
+        wingScope = targetGender.toLowerCase();
+        sql += ` AND LOWER(p.gender) = LOWER(${addParam(targetGender)})`;
+      }
+    }
+
+    if (location && location.trim().length > 0) {
+      const locRef = addParam(`%${location.trim()}%`);
+      sql += ` AND (p.city ILIKE ${locRef} OR p.preferred_location ILIKE ${locRef})`;
+    }
+
+    if (minBudget && !isNaN(parseFloat(minBudget))) {
+      sql += ` AND p.max_budget >= ${addParam(parseFloat(minBudget))}`;
+    }
+    if (maxBudget && !isNaN(parseFloat(maxBudget))) {
+      sql += ` AND p.min_budget <= ${addParam(parseFloat(maxBudget))}`;
+    }
+
+    const result = await pool.query(sql, params);
+    const areas = aggregateRoomAvailabilityByArea(result.rows);
+    const totalAvailable = areas.reduce((sum, a) => sum + a.available_count, 0);
+
+    res.status(200).json({
+      success: true,
+      wingScope,
+      totalAvailable,
+      areas
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getRoommates,
-  getRoommateCompatibility
+  getRoommateCompatibility,
+  getRoomAvailabilityMap
 };

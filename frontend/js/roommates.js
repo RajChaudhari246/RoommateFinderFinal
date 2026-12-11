@@ -13,6 +13,7 @@ let currentSection = 'all'; // 'all', 'female', 'male'
 let currentUser = null;
 let sentInterestsMap = {}; // { [receiverUserId]: status }
 let lastLoadedRoommates = [];
+let discoveryAreaMap = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. Fetch current auth state & existing sent interests
@@ -94,6 +95,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 4. Setup Event Listeners
   setupEventListeners();
+
+  // 4b. Initialize Room Availability Area Map
+  setupDiscoveryAreaMap(urlParams.get('view') === 'rooms');
 
   // 5. Initial Load
   applyFilters(false);
@@ -697,6 +701,15 @@ async function loadRoommates(shouldScroll = false) {
 
   if (!container) return;
 
+  if (discoveryAreaMap) {
+    discoveryAreaMap.refresh({
+      location: currentFilters.location || '',
+      minBudget: currentFilters.minBudget || '',
+      maxBudget: currentFilters.maxBudget || '',
+      gender: currentFilters.gender || ''
+    });
+  }
+
   // Render 6 PropTech Skeleton Cards while loading
   container.innerHTML = Array(6).fill(0).map(() => `
     <div class="skeleton-card">
@@ -1227,6 +1240,58 @@ function setupMobileFilterDrawer() {
     resetFilters();
     closeDrawer();
   });
+}
+
+function setupDiscoveryAreaMap(focusMap = false) {
+  if (typeof window.RoomAreaMap !== 'function') return;
+
+  const mapSection = document.getElementById('area-map-section');
+  const collapseBtn = document.getElementById('btn-collapse-map');
+  const toggleBtn = document.getElementById('btn-toggle-map');
+
+  discoveryAreaMap = new window.RoomAreaMap({
+    mapElementId: 'discovery-area-map',
+    listElementId: 'discovery-area-list',
+    summaryElementId: 'discovery-map-summary',
+    onAreaSelect: (areaObj) => {
+      const locInput = document.getElementById('filter-location');
+      const heroLoc = document.getElementById('hero-search-location');
+      if (locInput) locInput.value = areaObj.search_query;
+      if (heroLoc) heroLoc.value = areaObj.search_query;
+      applyFilters(true);
+    }
+  });
+
+  const setMapVisible = (visible) => {
+    if (!mapSection) return;
+    mapSection.style.display = visible ? 'block' : 'none';
+    if (collapseBtn) collapseBtn.textContent = visible ? 'Hide Map' : 'Show Map';
+    if (toggleBtn) toggleBtn.textContent = visible ? '🗺️ Hide Map' : '🗺️ Show Map';
+    if (visible && discoveryAreaMap) {
+      discoveryAreaMap.invalidateSize();
+    }
+  };
+
+  setMapVisible(true);
+
+  collapseBtn?.addEventListener('click', () => {
+    const isHidden = mapSection?.style.display === 'none';
+    setMapVisible(isHidden);
+  });
+
+  toggleBtn?.addEventListener('click', () => {
+    const isHidden = mapSection?.style.display === 'none';
+    setMapVisible(isHidden);
+    if (isHidden) {
+      mapSection?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
+
+  if (focusMap && mapSection) {
+    setTimeout(() => {
+      mapSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 250);
+  }
 }
 
 function showWingRestrictedNotice(attemptedWing) {
