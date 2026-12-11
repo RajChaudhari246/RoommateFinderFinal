@@ -116,6 +116,15 @@ describe('Express Server & Routing Integration Tests', () => {
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   });
 
+  test('GET / serves homepage index.html with 200 OK even with stale session cookie', async () => {
+    const res = await fetch(`${baseUrl}/`, {
+      headers: { Cookie: 'roommate_sid=s%3Astale-test-sid.invalidsig' }
+    });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.ok(text.includes('Roommate Finder'));
+  });
+
   test('404 Handler returns clean structured JSON for unknown API endpoint', async () => {
     const res = await fetch(`${baseUrl}/api/unknown-endpoint-xyz`);
     assert.equal(res.status, 404);

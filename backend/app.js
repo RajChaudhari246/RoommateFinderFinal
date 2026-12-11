@@ -60,25 +60,24 @@ const sessionStore = new pgSession({
 
 app.locals.sessionStore = sessionStore;
 
-app.use(
-  session({
-    name: 'roommate_sid',
-    secret: process.env.SESSION_SECRET || 'fallback_development_session_secret_2026',
-    store: sessionStore,
-    resave: false,
-    saveUninitialized: false,
-    rolling: true,
-    cookie: {
-      httpOnly: true,
-      secure: isProduction, // Set true in HTTPS production
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000 // 24 hours
-    }
-  })
-);
+const sessionMiddleware = session({
+  name: 'roommate_sid',
+  secret: process.env.SESSION_SECRET || 'fallback_development_session_secret_2026',
+  store: sessionStore,
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,
+  cookie: {
+    httpOnly: true,
+    secure: isProduction, // Set true in HTTPS production
+    sameSite: 'lax',
+    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+  }
+});
 
-// Global API rate limiting
+// Global API rate limiting & session persistence (API routes only)
 app.use('/api', apiLimiter);
+app.use('/api', sessionMiddleware);
 
 // API Route Mounts
 app.use('/api/auth', authRoutes);

@@ -8,6 +8,8 @@ const PG_CONNECTION_ERROR_CODES = new Set([
   'ENOTFOUND',
   'ETIMEDOUT',
   'ECONNRESET',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
   '28P01', // invalid_password
   '28000', // invalid_authorization_specification
   '3D000', // invalid_catalog_name
