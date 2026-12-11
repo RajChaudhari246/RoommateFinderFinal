@@ -7,7 +7,6 @@
   <meta name="description" content="Discover verified roommates who match your accommodation budget, lifestyle habits, sleeping schedule, and living preferences across India. Zero hidden brokerage.">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/roommates.css">
-  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <style>
     /* =====================================================================
        HOMEPAGE HERO & MODERN PROPTECH DISCOVERY STYLES
@@ -559,33 +558,6 @@
     </div>
   </section>
 
-  <!-- Live Area Availability Map Section -->
-  <section class="section" id="room-availability-map" style="background: var(--brand-cream); border-bottom: 1px solid var(--slate-200); padding: 4rem 0;">
-    <div class="container">
-      <div class="section-title" style="margin-bottom: 2.25rem;">
-        <h2>Explore Available Rooms by Area</h2>
-        <p>See live room and flatmate availability across neighborhoods. Click any area pin to view rent ranges and jump into matching rooms.</p>
-      </div>
-
-      <div class="area-map-card">
-        <div class="area-map-header">
-          <div class="area-map-title-group">
-            <h3>🗺️ Neighborhood Room Availability Map</h3>
-            <p class="area-map-subtitle">Live counts aggregated from active verified listings.</p>
-          </div>
-          <div class="area-map-meta-actions">
-            <span class="area-map-summary-pill" id="home-map-summary">Loading areas...</span>
-            <a href="/find-roommates.html?view=rooms" class="btn btn-primary btn-sm">Explore Full Discovery →</a>
-          </div>
-        </div>
-        <div class="area-map-grid">
-          <div id="home-area-map" class="area-map-canvas"></div>
-          <div id="home-area-list" class="area-list-panel"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- How It Works Section -->
   <section class="section" id="how-it-works" style="background: var(--brand-cream); border-bottom: 1px solid var(--slate-200);">
     <div class="container">
@@ -747,21 +719,10 @@
 
   <script src="/js/api.js"></script>
   <script src="/js/auth.js"></script>
-  <script src="/vendor/leaflet/leaflet.js"></script>
-  <script src="/js/area-map.js"></script>
   <script>
     let selectedHeroWing = 'all';
-    let homeAreaMap = null;
 
     document.addEventListener('DOMContentLoaded', async () => {
-      if (typeof window.RoomAreaMap === 'function') {
-        homeAreaMap = new window.RoomAreaMap({
-          mapElementId: 'home-area-map',
-          listElementId: 'home-area-list',
-          summaryElementId: 'home-map-summary'
-        });
-        homeAreaMap.refresh({});
-      }
       const user = await window.checkAuthState();
       if (!user || user.role === 'admin') return;
 
